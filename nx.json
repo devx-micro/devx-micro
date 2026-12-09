@@ -29,6 +29,12 @@
     "lint": {
       "cache": true,
       "inputs": ["default", "^default", "{workspaceRoot}/eslint.config.ts"]
+    },
+    "nx-release-publish": {
+      "dependsOn": ["build"],
+      "options": {
+        "packageRoot": "dist/{projectRoot}"
+      }
     }
   },
   "plugins": [
@@ -38,5 +44,83 @@
         "targetName": "lint"
       }
     }
-  ]
+  ],
+  "release": {
+    "projects": ["libs/*"],
+    "projectsRelationship": "fixed",
+    "releaseTag": {
+      "pattern": "v{version}"
+    },
+    "version": {
+      "currentVersionResolver": "git-tag",
+      "fallbackCurrentVersionResolver": "disk",
+      "specifierSource": "conventional-commits",
+      "versionPrefix": "",
+      "preVersionCommand": "npm run build",
+      "git": {
+        "commit": true,
+        "commitMessage": "chore(release): v{version}",
+        "tag": false
+      }
+    },
+    "conventionalCommits": {
+      "useCommitScope": false,
+      "types": {
+        "feat": {
+          "semverBump": "minor",
+          "changelog": {
+            "title": "Added"
+          }
+        },
+        "fix": {
+          "semverBump": "patch",
+          "changelog": {
+            "title": "Fixed"
+          }
+        },
+        "perf": {
+          "semverBump": "patch",
+          "changelog": {
+            "title": "Changed"
+          }
+        },
+        "refactor": {
+          "semverBump": "none",
+          "changelog": false
+        },
+        "docs": {
+          "semverBump": "none",
+          "changelog": false
+        },
+        "test": {
+          "semverBump": "none",
+          "changelog": false
+        },
+        "build": {
+          "semverBump": "none",
+          "changelog": false
+        },
+        "ci": {
+          "semverBump": "none",
+          "changelog": false
+        },
+        "chore": {
+          "semverBump": "none",
+          "changelog": false
+        },
+        "style": {
+          "semverBump": "none",
+          "changelog": false
+        },
+        "revert": {
+          "semverBump": "patch",
+          "changelog": false
+        }
+      }
+    },
+    "changelog": {
+      "workspaceChangelog": false,
+      "projectChangelogs": false
+    }
+  }
 }
