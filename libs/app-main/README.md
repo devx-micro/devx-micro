@@ -65,6 +65,8 @@ Only the first argument is checked: an unrecognised flag later in `argv` is pass
 
 `http.createApp(options, { port })` builds the Nest application, because only the application knows its module and `NestFactory` options. The port (`process.env[portEnv] || defaultPort`) is resolved first and handed to `createApp` and `configure`, for an application that needs it before it starts, such as to build its own public URL. `defineApp` then sets the global prefix (`api` unless `globalPrefix` says otherwise), runs `http.configure(app, options, { port })` for CORS, body parsers and workers, and listens.
 
+`http.hostname` is the address to listen on; without it Node listens on every interface. A tool that must answer this machine only gives `LOOPBACK_HOST` from [`@devx-micro/app-http`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-http), and adds its `loopbackOnly` middleware in `configure`.
+
 If `configure` or `listen` throws, the application is closed and the original error is rethrown, so a half-started app does not keep timers or sockets alive.
 
 ### MCP

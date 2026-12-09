@@ -32,6 +32,11 @@ export interface AppHttpDefinition<Options> {
   readonly portEnv: string;
   /** The port used when {@link AppHttpDefinition.portEnv} is unset or empty. */
   readonly defaultPort: number;
+  /**
+   * The address to listen on, such as `LOOPBACK_HOST` from `@devx-micro/app-http` for a tool that must
+   * answer this machine only. Defaults to Node's, every interface.
+   */
+  readonly hostname?: string;
   /** The global route prefix. Defaults to `api`. */
   readonly globalPrefix?: string;
   /** Runs after the prefix is set and before `listen`: CORS, extra parsers, background workers. */
@@ -307,7 +312,9 @@ export function defineApp<Options = undefined>(
       const prefix = http.globalPrefix ?? 'api';
       app.setGlobalPrefix(prefix);
       await http.configure?.(app, options, context);
-      await app.listen(requestedPort);
+      await (http.hostname === undefined
+        ? app.listen(requestedPort)
+        : app.listen(requestedPort, http.hostname));
       const address = app.getHttpServer().address();
       const port =
         typeof address === 'object' && address ? address.port : requestedPort;

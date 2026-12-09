@@ -668,6 +668,23 @@ describe('defineApp', () => {
       expect(stderr).toContain('<unprintable value>');
     });
 
+    it('listens on the given hostname, and on none when it is not given', async () => {
+      const { app, http } = build();
+      await app.runApi();
+      expect(http.app.listen).toHaveBeenLastCalledWith(3999);
+
+      const bound = fakeApp();
+      await build({
+        http: {
+          createApp: async () => bound.app as never,
+          portEnv: 'DEMO_APP_MAIN_PORT',
+          defaultPort: 3999,
+          hostname: '127.0.0.1',
+        },
+      }).app.runApi();
+      expect(bound.app.listen).toHaveBeenLastCalledWith(3999, '127.0.0.1');
+    });
+
     it('resolves to the application it started', async () => {
       const { app, http } = build();
       expect(await app.runApi()).toBe(http.app);
