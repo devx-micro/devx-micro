@@ -1,0 +1,63 @@
+# Tags a release once its pull request (release-prepare.yml's, or one a maintainer made by hand) is merged to main, and starts
+# the publish workflow on the tag. Like release-prepare.yml it starts itself on every push to main, and by hand:
+# `gh workflow run release-tag.yml --ref main`.
+#
+# A release is merged when the version in the packages has no `v<version>` tag yet and a `chore(release): v<version>` commit set
+# it. The tag goes on the release pull request's merge commit, found from that commit, not on whatever main's head is by now.
+#
+# It publishes nothing. release.yml waits for a maintainer's approval in the `npm` environment before it runs anything, and that
+# approval is the last decision. It installs nothing and runs no code from the repository: only git, node's `-p` to read one
+# version, and gh.
+name: Release tag
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+permissions:
+  contents: write # the tag
+  actions: write # dispatching release.yml
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Tag a merged release and start its publish workflow
+        run: |
+          version="$(node -p "require('./libs/app-runtime/package.json').version")"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then echo "v$version is tagged: nothing to do."; exit 0; fi
+
+          # The commit Nx release made for this version. Without one, the version was edited by hand: say so and stop.
+          release="$(git log --no-merges --format='%H' --fixed-strings --grep="chore(release): v$version" -n 1 main)"
+          if [ -z "$release" ]; then
+            echo "::warning::version $version has no chore(release): v$version commit and no tag: not tagging it."; exit 0
+          fi
+          # Walked from main's head back: the oldest commit on main's own line that still has the release commit in its history,
+          # which is the merge of the release pull request.
+          merge=
+          for commit in $(git rev-list --first-parent main); do
+            if git merge-base --is-ancestor "$release" "$commit"; then merge="$commit"; else break; fi
+          done
+          if [ -z "$merge" ]; then echo "::error::the release commit $release is not on main"; exit 1; fi
+          echo "Tagging $merge as v$version."
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$version" -m "v$version" "$merge"
+          git push origin "v$version"
+
+          gh workflow run release.yml --ref "v$version"
+          echo "Started release.yml; it waits for approval in the npm environment."

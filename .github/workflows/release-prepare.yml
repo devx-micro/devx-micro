@@ -1,0 +1,144 @@
+# Keeps one release pull request, `release/next`, up to date with the Conventional Commits merged to main. Unlike ci.yml and
+# pr-title.yml, which a maintainer starts by hand, this starts itself on every push to main (and by hand:
+# `gh workflow run release-prepare.yml --ref main`), because deciding a version is the one thing nobody should have to remember.
+#
+# What it does is scripts/release-prepare.mjs: Nx release reads the commits since the last `v*` tag and picks the version (nx.json:
+# `feat` minor, `fix` and `perf` patch, `!` or a breaking-change footer major, each one place lower while the version is 0.x;
+# `docs`, `test`, `chore`, `ci`, `build`, `refactor` and `style` release nothing), and the script drafts the changelog. If there
+# is nothing to release it does nothing, and closes a release pull request that has gone stale. If there is, it force-pushes
+# `release/next`, opens or updates the pull request, and dispatches ci.yml and pr-title.yml on it, as a maintainer would: those
+# post the commit statuses branch protection can require.
+#
+# It never merges, tags or publishes. A maintainer reads the changelog draft, edits it in the pull request if it needs it, and
+# merges; release-tag.yml tags the merge; release.yml waits for approval in the `npm` environment.
+#
+# 🔴 Two jobs: the job that runs `npm ci` (and so every dependency's install script) has read-only access, and the job that can
+# write has no install step. The first hands its commits to the second as a git bundle.
+#
+# Needs "Allow GitHub Actions to create and approve pull requests" (Settings → Actions → General) to be on.
+name: Release PR
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-prepare
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: prepare the release commits
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      released: ${{ steps.prepare.outputs.released }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tags and every commit: the version and the changelog are read from them
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      # A merged release waits for release-tag.yml to tag it. Until it has, the last tag is still the old one and the same commits
+      # would be prepared again, so a version with no tag yet means: nothing to do.
+      - name: Is a merged release waiting to be tagged?
+        id: pending
+        run: |
+          version="$(node -p "require('./libs/app-runtime/package.json').version")"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then echo "pending=false" >> "$GITHUB_OUTPUT"
+          else echo "A release of $version is merged and not tagged yet."; echo "pending=true" >> "$GITHUB_OUTPUT"; fi
+
+      - run: npm ci
+        if: steps.pending.outputs.pending == 'false'
+
+      - name: Prepare the release commits
+        id: prepare
+        if: steps.pending.outputs.pending == 'false'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c release/next
+          node scripts/release-prepare.mjs
+          if [ "$(grep -c '^released=true$' "$GITHUB_OUTPUT")" = 1 ]; then
+            git bundle create "$RUNNER_TEMP/release.bundle" "origin/main..release/next"
+          fi
+
+      - id: version
+        if: steps.prepare.outputs.released == 'true'
+        run: echo "version=$(node -p "require('./libs/app-runtime/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.prepare.outputs.released == 'true'
+        with:
+          name: release-bundle
+          path: ${{ runner.temp }}/release.bundle
+          retention-days: 1
+
+  publish:
+    name: open or update the release pull request
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the release/next branch
+      pull-requests: write
+      actions: write # dispatching ci.yml and pr-title.yml
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # No install step in this job, and nothing from the repository is run: only git and gh.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Close a release pull request that has nothing left to release
+        if: needs.prepare.outputs.released == 'false'
+        run: |
+          number="$(gh pr list --head release/next --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh pr close "$number" --delete-branch --comment "Closing: the commits on main no longer release anything."
+          fi
+
+      - uses: actions/download-artifact@v8
+        if: needs.prepare.outputs.released == 'true'
+        with:
+          name: release-bundle
+
+      - name: Push release/next, open or update its pull request, and start the checks
+        if: needs.prepare.outputs.released == 'true'
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          git fetch ./release.bundle release/next:release/next
+          # A maintainer who edited the changelog on the branch is not overwritten: only the bot's own commits are replaced.
+          if git fetch origin release/next 2>/dev/null; then
+            others="$(git log --format='%ae' origin/main..FETCH_HEAD | grep -vc '^41898282+github-actions\[bot\]@users.noreply.github.com$' || true)"
+            if [ "${others:-0}" != 0 ]; then
+              echo "::warning::release/next has commits that are not the bot's, so it is left as it is. Merge or close that pull request, or delete the branch to start again."
+              exit 0
+            fi
+          fi
+          git push --force origin release/next
+          title="chore(release): v$VERSION"
+          body="$(printf '%s\n' \
+            "Prepared by \`release-prepare.yml\` from the Conventional Commits merged to main since the last release: \`scripts/release-prepare.mjs\`." \
+            "" \
+            "- Read the changelog section for $VERSION and edit it here if it needs it (an empty \`[Unreleased]\` is drafted from the commit subjects)." \
+            "- Merge with a merge commit. \`release-tag.yml\` then tags it, and \`release.yml\` waits for approval before publishing.")"
+          number="$(gh pr list --head release/next --state open --json number --jq '.[0].number // empty')"
+          if [ -z "$number" ]; then
+            gh pr create --base main --head release/next --title "$title" --body "$body"
+          else
+            gh api -X PATCH "repos/$GH_REPO/pulls/$number" -f title="$title" -f body="$body" --silent
+          fi
+          gh workflow run ci.yml --ref release/next
+          gh workflow run pr-title.yml --ref release/next
