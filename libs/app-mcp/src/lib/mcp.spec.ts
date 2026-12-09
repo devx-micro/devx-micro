@@ -72,7 +72,7 @@ async function connect(options: McpServerOptions) {
 }
 
 const text = (result: unknown) =>
-  (result as { content: { text: string }[] }).content[0]!.text;
+  (result as { content: { text: string }[] }).content[0]?.text;
 
 describe('createMcpServer', () => {
   it('offers the queries with a schema, as read-only tools, unless writes are allowed', async () => {

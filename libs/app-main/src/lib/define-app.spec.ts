@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runOneShot } from '@devx-micro/app-cli';
+import { serveMcp } from '@devx-micro/app-mcp';
 import { runInteractiveRepl } from '@devx-micro/app-repl';
 import type { CqrsToolRuntime } from '@devx-micro/app-runtime';
 import { runJsonLinesDriver } from '@devx-micro/app-sidecar';
@@ -16,6 +17,9 @@ vi.mock('@devx-micro/app-repl', () => ({
 }));
 vi.mock('@devx-micro/app-sidecar', () => ({
   runJsonLinesDriver: vi.fn(async () => undefined),
+}));
+vi.mock('@devx-micro/app-mcp', () => ({
+  serveMcp: vi.fn(async () => undefined),
 }));
 
 class OperatorError extends Error {}
@@ -85,6 +89,7 @@ describe('defineApp', () => {
     vi.mocked(runOneShot).mockClear().mockResolvedValue(0);
     vi.mocked(runInteractiveRepl).mockClear().mockResolvedValue(undefined);
     vi.mocked(runJsonLinesDriver).mockClear().mockResolvedValue(undefined);
+    vi.mocked(serveMcp).mockClear().mockResolvedValue(undefined);
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -349,6 +354,48 @@ describe('defineApp', () => {
 
       await expect(app.runSidecar()).rejects.toThrow('pipe');
       expect(closed).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('runMcp', () => {
+    it('serves the runtime under the app name and version, queries only by default, and closes the tool', async () => {
+      const { app, createTool, closed } = build({ mcp: { version: '2.1.0' } });
+      const input = stream('input');
+      const output = stream('output');
+
+      await app.runMcp(input, output, { tag: 'm' });
+
+      expect(createTool).toHaveBeenCalledWith({ tag: 'm' });
+      expect(serveMcp).toHaveBeenCalledWith(
+        runtime,
+        {
+          name: 'demo',
+          version: '2.1.0',
+          tier: 'read',
+          writeHint: 'Start it with --mcp --mcp-write to allow it.',
+        },
+        input,
+        output,
+      );
+      expect(closed).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes the write tier, and defaults to the process streams', async () => {
+      const { app } = build({ mcp: { version: '1' } });
+
+      await app.runMcp(undefined, undefined, undefined, 'write');
+
+      const call = vi.mocked(serveMcp).mock.calls[0] as unknown[];
+      expect(call[1]).toMatchObject({ tier: 'write' });
+      expect(call[2]).toBe(process.stdin);
+      expect(call[3]).toBe(process.stdout);
+    });
+
+    it('throws when the definition has no MCP mode, without building a tool', async () => {
+      const { app, createTool } = build();
+
+      await expect(app.runMcp()).rejects.toThrow('demo has no MCP mode');
+      expect(createTool).not.toHaveBeenCalled();
     });
   });
 
@@ -694,6 +741,54 @@ describe('defineApp', () => {
       expect(stderr).toBe(
         "demo: unknown mode '--nope'. Modes are --repl, --sidecar, --hub, --cli.\n",
       );
+    });
+
+    it('serves MCP for --mcp, with commands too when --mcp-write is also given, in either order', async () => {
+      const { app } = build({ mcp: { version: '1' } });
+
+      await app.main(['--mcp']);
+      await app.main(['--mcp-write', '--mcp']);
+
+      const tiers = vi
+        .mocked(serveMcp)
+        .mock.calls.map((call) => (call[1] as { tier: string }).tier);
+      expect(tiers).toEqual(['read', 'write']);
+      expect(stderr).toBe('');
+    });
+
+    it('refuses --mcp-write without --mcp, exit 2, without building a tool', async () => {
+      const { app, createTool } = build({ mcp: { version: '1' } });
+
+      await app.main(['--mcp-write']);
+
+      expect(stderr).toBe(
+        'demo: --mcp-write says what --mcp may do: use it with --mcp.\n',
+      );
+      expect(process.exitCode).toBe(2);
+      expect(createTool).not.toHaveBeenCalled();
+    });
+
+    it('names --mcp among the modes only when the app has an MCP mode, and refuses it otherwise', async () => {
+      const { app } = build({ mcp: { version: '1' } });
+      await app.main(['--nope']);
+      expect(stderr).toBe(
+        "demo: unknown mode '--nope'. Modes are --repl, --sidecar, --mcp, --cli, or none for the HTTP API.\n",
+      );
+
+      stderr = '';
+      await build().app.main(['--mcp']);
+      expect(stderr).toContain("demo: unknown mode '--mcp'");
+      expect(serveMcp).not.toHaveBeenCalled();
+    });
+
+    it('refuses an extra mode that repeats an MCP flag when the app has an MCP mode, and allows it when not', () => {
+      const run = async () => undefined;
+      expect(() =>
+        build({ mcp: { version: '1' }, extraModes: [{ flag: '--mcp', run }] }),
+      ).toThrow(`extra mode '--mcp' is already taken`);
+      expect(() =>
+        build({ extraModes: [{ flag: '--mcp', run }] }),
+      ).not.toThrow();
     });
 
     it.each([['--cli'], ['--help'], ['-h']])(

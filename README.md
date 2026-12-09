@@ -16,7 +16,7 @@ An [Nx](https://nx.dev) workspace for shared, reusable TypeScript libraries, pub
 | [`@devx-micro/app-sidecar`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-sidecar)             | The JSON-lines transport, server (`runJsonLinesDriver`) and client (`SidecarClient`).                                                  |
 | [`@devx-micro/app-http`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-http)                   | Renders that envelope over HTTP: exit code to status mapping, and `unwrap` to a response or `HttpException`.                           |
 | [`@devx-micro/app-mcp`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-mcp)                     | The Model Context Protocol transport: the operations as agent tools, queries only unless writes are allowed.                           |
-| [`@devx-micro/app-main`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-main)                   | The process entry point: `defineApp` builds the CLI, REPL, sidecar and HTTP entry points and the `argv` mode dispatch.                 |
+| [`@devx-micro/app-main`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-main)                   | The process entry point: `defineApp` builds the CLI, REPL, sidecar, HTTP and MCP entry points and the `argv` mode dispatch.            |
 | [`@devx-micro/app-observability`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-observability) | The recorder port, observation record shape, content addressing (RFC 8785 + SHA-256) and pure inference-run logic. No storage, no I/O. |
 | [`@devx-micro/project-marker`](https://github.com/devx-micro/devx-micro/tree/main/libs/project-marker)       | Finds the project a tool is standing in by walking up to its marker file, and fails loudly when there is none. Standalone.             |
 
@@ -35,6 +35,7 @@ flowchart LR
   main[app-main] --> cli
   main --> repl
   main --> sidecar
+  main --> mcp
   main --> runtime
   runtime["app-runtime<br/>(CqrsToolRuntime)"] -->|commands / queries| buses[your CommandBus / QueryBus]
   runtime -.->|Recorder, optional| obs[app-observability]
@@ -42,7 +43,7 @@ flowchart LR
 ```
 
 Dependencies point one way: each transport (`app-cli`, `app-repl`, `app-sidecar`, `app-http`, `app-mcp`) →
-`app-runtime` → `app-observability`. The transports do not depend on each other. `app-main` sits above them: it composes `app-cli`, `app-repl` and `app-sidecar` into one process entry point and is not a transport.
+`app-runtime` → `app-observability`. The transports do not depend on each other. `app-main` sits above them: it composes `app-cli`, `app-repl`, `app-sidecar` and `app-mcp` into one process entry point and is not a transport.
 See [docs/architecture.md](docs/architecture.md) for the design decisions behind this.
 
 ## Getting started
