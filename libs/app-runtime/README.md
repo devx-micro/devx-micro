@@ -127,6 +127,50 @@ Use `assertInputSchemaAgreesWithValidate(descriptor, validExample)` in a spec to
 `inputSchema` and its `validate` hook agree (same keys, same required set). It uses only
 `node:assert`, so it runs under any test framework.
 
+### Declaring an operation once: `defineOperation`
+
+`defineOperation` builds a descriptor whose `inputSchema` and `validate` come from one declaration, so they
+cannot drift apart. Every declared property is read, so exactly those keys are accepted; the top level of the
+schema is checked (required, type, `enum`, length and range) before `create` runs; and `create`, which builds
+the command or query, runs inside `validate`, so a refusal it throws is an input error.
+
+```ts
+import { defineOperation, defineSessionOperation } from '@devx-micro/app-runtime';
+
+const operations = [
+  defineOperation({
+    name: 'note.find',
+    kind: 'query',
+    summary: 'Notes that contain the text.',
+    properties: { text: { type: 'string', minLength: 1 }, limit: { type: 'integer', minimum: 1 } },
+    required: ['text'],
+    create: (input) => new FindNotesQuery(input['text'] as string, input['limit'] as number | undefined),
+  }),
+  // { session: string }, required: the commonest shape in a tool that keeps sessions.
+  defineSessionOperation('session.close', 'command', 'Close the session.', (session) => new CloseSessionCommand(session)),
+];
+```
+
+Read the properties by name in `create`: spreading the input reads every key it holds, which would let an
+undeclared key through.
+
+### Sessions: `SessionRegistry` and `SerialQueue`
+
+A tool whose operations work on something kept open between requests (a loaded script, a document, a
+connection) holds it in a `SessionRegistry`. It numbers sessions (`s1`, `s2`, …, or with its own `prefix`),
+answers an id it does not hold with `SESSION_NOT_FOUND` (exit `5`), awaits a session's own `close()` when it
+is closed, and closes them all with `closeAll()`, which an application calls at shutdown. It is Nest-free:
+provide one instance with `useValue` or `useFactory`.
+
+```ts
+const registry = new SessionRegistry<ScriptSession>();
+const session = registry.open((id) => new ScriptSession(id, folder));
+await registry.close(session.id);
+```
+
+`SerialQueue` runs work one piece at a time, in order: a session runs each request through its own queue, so a
+close waits for a run in progress, and two runs never interleave.
+
 ## Transports
 
 Every transport goes through `CqrsToolRuntime.dispatch`, and each lives in its own package so you
