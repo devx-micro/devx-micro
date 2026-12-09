@@ -1,0 +1,72 @@
+# The checks from CONTRIBUTING.md, from a clean checkout. Run by hand only, on a branch:
+# `gh workflow run ci.yml --ref <branch>`. release-prepare.yml starts it on the release pull request.
+# GitHub does not count a manual run's own checks on a pull request, so the `report` job repeats each gate leg's result as a
+# commit status under the leg's name. Those are the checks branch protection can require.
+name: CI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: gate (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # 22.16.0 is the declared minimum (package.json `engines`); 24 is what the release workflow publishes with.
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.16.0', '24']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run typecheck
+      # GitHub sets CI=true on every runner, and vitest.shared.ts turns coverage on whenever CI is set. The gate runs the
+      # tests as a contributor does, without it.
+      - run: npm test
+        env:
+          CI: ''
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run docs:check
+      # The built packages' named exports are visible to a native-ESM import (scripts/verify-esm-exports.mjs).
+      - run: node scripts/verify-esm-exports.mjs
+      # How a commit becomes a version and a changelog draft (scripts/release.test.mjs).
+      - run: npm run test:scripts
+
+  report:
+    name: report to branch protection
+    needs: [gate]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      statuses: write
+    steps:
+      # The jobs are read from the run because `needs` gives one result for the whole matrix, not one for each leg.
+      - name: Post a commit status for each gate leg
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.status == "completed" and (.name | test("^gate [(]"))) | [.name, .conclusion] | @tsv' > jobs.tsv
+          test -s jobs.tsv
+          while IFS=$'\t' read -r name conclusion; do
+            case "$conclusion" in success) state=success ;; failure) state=failure ;; *) state=error ;; esac
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" --silent \
+              -f state="$state" -f context="$name" -f target_url="$RUN_URL" -f description="Manual CI run: $conclusion"
+          done < jobs.tsv

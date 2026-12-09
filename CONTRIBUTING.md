@@ -46,11 +46,21 @@ Use the Nx generator (`npx nx g @nx/js:lib`), then:
 4. Fill in `package.json` `repository`, `homepage`, `bugs`, `license` and `publishConfig`, as the
    existing packages do.
 
+## Commits
+
+Write every commit as a [Conventional Commit](https://www.conventionalcommits.org): `<type>(<optional scope>): <subject>`,
+with a package's name as the scope (`feat(app-mcp): ...`). The version is read from them, so choose the type for what a
+user of the packages sees: `feat` for something new, `fix` for a bug, a `!` after the type for a breaking change, and
+`docs`, `test`, `chore`, `ci`, `build`, `refactor` or `style` for anything that changes nothing published. Merge pull
+requests with a merge commit, never squashed or rebased, so each commit keeps its own type. `pr-title.yml` checks the
+title and every commit of a pull request.
+
 ## Releasing
 
-Releases are cut with a `chore: release x.y.z` commit that bumps every package version (and the
-internal `@devx-micro/*` dependency pins) together.
+Releases are versioned, tagged and published by the workflows in `.github/workflows`, from the commits:
+[Releasing](docs/releasing.md) has the steps, and what is a maintainer's. Add what a user will notice under
+`## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 
-Before publishing, run `npm run verify:esm`. The packages are CommonJS, and it checks that each built
-package's named exports are visible to a native-ESM `import`; the build must keep emitting a re-export
-form Node's loader can detect (`tsc`'s `tslib.__exportStar`, not swc's `_export_star`).
+The release workflow runs `node scripts/verify-esm-exports.mjs` before publishing. The packages are CommonJS, and it
+checks that each built package's named exports are visible to a native-ESM `import`; the build must keep emitting a
+re-export form Node's loader can detect (`tsc`'s `tslib.__exportStar`, not swc's `_export_star`).
