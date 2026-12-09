@@ -1,6 +1,7 @@
 import type { Readable, Writable } from 'node:stream';
 import { Logger, type INestApplication } from '@nestjs/common';
 import { runOneShot } from '@devx-micro/app-cli';
+import { serveMcp, type McpTier } from '@devx-micro/app-mcp';
 import { runInteractiveRepl } from '@devx-micro/app-repl';
 import type { CqrsToolRuntime, ToolIo } from '@devx-micro/app-runtime';
 import { runJsonLinesDriver } from '@devx-micro/app-sidecar';
@@ -31,6 +32,11 @@ export interface AppHttpDefinition<Options> {
   readonly portEnv: string;
   /** The port used when {@link AppHttpDefinition.portEnv} is unset or empty. */
   readonly defaultPort: number;
+  /**
+   * The address to listen on, such as `LOOPBACK_HOST` from `@devx-micro/app-http` for a tool that must
+   * answer this machine only. Defaults to Node's, every interface.
+   */
+  readonly hostname?: string;
   /** The global route prefix. Defaults to `api`. */
   readonly globalPrefix?: string;
   /** Runs after the prefix is set and before `listen`: CORS, extra parsers, background workers. */
@@ -41,6 +47,15 @@ export interface AppHttpDefinition<Options> {
   ) => void | Promise<void>;
   /** The path of the help route, for the "serving on" log line. Defaults to `/<prefix>/<name>/help`. */
   readonly helpPath?: string;
+}
+
+/**
+ * How the application serves its operations to agents over MCP. Omit it and the application has no MCP
+ * mode. With it, `--mcp` serves the queries over stdio, and `--mcp --mcp-write` the commands too.
+ */
+export interface AppMcpDefinition {
+  /** The version the server reports to its client, usually the application's own. */
+  readonly version: string;
 }
 
 /** An extra `--flag` mode beyond the standard ones. */
@@ -63,6 +78,7 @@ export interface AppDefinition<Options = undefined> {
   readonly name: string;
   readonly createTool: (options?: Options) => Promise<AppToolHandle>;
   readonly http?: AppHttpDefinition<Options>;
+  readonly mcp?: AppMcpDefinition;
   readonly extraModes?: readonly AppExtraMode<Options>[];
   /**
    * An error that is the operator's to fix (a missing workspace, a bad config). It prints its message
@@ -90,6 +106,16 @@ export interface App<Options = undefined> {
     output?: Writable,
     options?: Options,
   ) => Promise<void>;
+  /**
+   * Serves the operations as MCP tools over stdio until the input ends: the queries only unless the tier
+   * is `write`. Throws when the definition has no `mcp`.
+   */
+  readonly runMcp: (
+    input?: Readable,
+    output?: Writable,
+    options?: Options,
+    tier?: McpTier,
+  ) => Promise<void>;
   /** Starts the HTTP application and resolves to it. Throws when the definition has no `http`. */
   readonly runApi: (options?: Options) => Promise<INestApplication>;
   /**
@@ -101,6 +127,8 @@ export interface App<Options = undefined> {
    * | an unrecognised flag first (`--x` or `-x`) | refused by name, exit 2 |
    * | contains `--repl` | REPL |
    * | contains `--sidecar` | JSON-lines sidecar |
+   * | contains `--mcp` (with `mcp`) | MCP over stdio, commands too with `--mcp-write` |
+   * | `--mcp-write` without `--mcp` | refused, exit 2 |
    * | contains an extra mode's flag | that mode |
    * | empty | HTTP API (or the help text when there is none) |
    * | anything else | one-shot CLI |
@@ -115,6 +143,8 @@ const STANDARD_FLAGS = [
   '--help',
   '-h',
 ] as const;
+
+const MCP_FLAGS = ['--mcp', '--mcp-write'] as const;
 
 const withoutCliFlag = (argv: readonly string[]): readonly string[] =>
   argv.filter((argument) => argument !== '--cli');
@@ -135,8 +165,8 @@ const messageOf = (error: unknown): string => {
 };
 
 /**
- * Builds the four entry points every CQRS tool application repeats — one-shot CLI, REPL, sidecar and
- * HTTP — and the `main` that chooses between them.
+ * Builds the entry points every CQRS tool application repeats — one-shot CLI, REPL, sidecar, HTTP and
+ * MCP — and the `main` that chooses between them.
  *
  * 🔴 **An unrecognised leading flag is refused by name** — `--repel` and `-x` alike. Without that, a typo
  * would fall through to "no arguments" semantics and start a web server, or be run as an operation
@@ -167,11 +197,11 @@ const messageOf = (error: unknown): string => {
 export function defineApp<Options = undefined>(
   definition: AppDefinition<Options>,
 ): App<Options> {
-  const { name, http } = definition;
+  const { name, http, mcp } = definition;
   const isOperatorError = definition.isOperatorError ?? (() => false);
   const extraModes = definition.extraModes ?? [];
 
-  const taken = new Set<string>(STANDARD_FLAGS);
+  const taken = new Set<string>([...STANDARD_FLAGS, ...(mcp ? MCP_FLAGS : [])]);
   for (const { flag } of extraModes) {
     if (taken.has(flag)) {
       throw new Error(
@@ -251,6 +281,28 @@ export function defineApp<Options = undefined>(
   ) =>
     withTool(options, (runtime) => runJsonLinesDriver(runtime, input, output));
 
+  const runMcp: App<Options>['runMcp'] = async (
+    input = process.stdin,
+    output = process.stdout,
+    options,
+    tier = 'read',
+  ) => {
+    if (!mcp) throw new Error(`${name} has no MCP mode`);
+    return withTool(options, (runtime) =>
+      serveMcp(
+        runtime,
+        {
+          name,
+          version: mcp.version,
+          tier,
+          writeHint: 'Start it with --mcp --mcp-write to allow it.',
+        },
+        input,
+        output,
+      ),
+    );
+  };
+
   const runApi: App<Options>['runApi'] = async (options) => {
     if (!http) throw new Error(`${name} has no HTTP mode`);
     const requestedPort = process.env[http.portEnv] || http.defaultPort;
@@ -260,7 +312,9 @@ export function defineApp<Options = undefined>(
       const prefix = http.globalPrefix ?? 'api';
       app.setGlobalPrefix(prefix);
       await http.configure?.(app, options, context);
-      await app.listen(requestedPort);
+      await (http.hostname === undefined
+        ? app.listen(requestedPort)
+        : app.listen(requestedPort, http.hostname));
       const address = app.getHttpServer().address();
       const port =
         typeof address === 'object' && address ? address.port : requestedPort;
@@ -316,6 +370,7 @@ export function defineApp<Options = undefined>(
         `${name}: unknown mode '${first}'. Modes are ${[
           '--repl',
           '--sidecar',
+          ...(mcp ? ['--mcp'] : []),
           ...extraModes.map((mode) => mode.flag),
           '--cli',
         ].join(', ')}${http ? ', or none for the HTTP API' : ''}.\n`,
@@ -327,6 +382,17 @@ export function defineApp<Options = undefined>(
       return guarded(() => runRepl(undefined, undefined, options));
     if (argv.includes('--sidecar'))
       return guarded(() => runSidecar(undefined, undefined, options));
+    if (mcp && argv.includes('--mcp')) {
+      const tier = argv.includes('--mcp-write') ? 'write' : 'read';
+      return guarded(() => runMcp(undefined, undefined, options, tier));
+    }
+    if (mcp && argv.includes('--mcp-write')) {
+      process.stderr.write(
+        `${name}: --mcp-write says what --mcp may do: use it with --mcp.\n`,
+      );
+      process.exitCode = 2;
+      return;
+    }
     const extra = extraModes.find((mode) => argv.includes(mode.flag));
     if (extra) return guarded(async () => extra.run(options, argv));
     if (argv.length === 0) {
@@ -337,5 +403,5 @@ export function defineApp<Options = undefined>(
     return oneShot(argv, options);
   };
 
-  return { runCli, runRepl, runSidecar, runApi, main };
+  return { runCli, runRepl, runSidecar, runMcp, runApi, main };
 }

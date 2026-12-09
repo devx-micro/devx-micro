@@ -15,6 +15,7 @@ import {
   TOOL_ENVELOPE_VERSION,
   TOOL_EXIT_CODES,
   ToolBus,
+  ToolDescription,
   ToolEnvelope,
   ToolOperationDescriptor,
   ToolRuntimeError,
@@ -188,6 +189,22 @@ export class CqrsToolRuntime {
   >[] {
     return [...this.operations.values()]
       .map(({ kind, name, summary }) => ({ kind, name, summary }))
+      .sort((left, right) => left.name.localeCompare(right.name));
+  }
+
+  /**
+   * Every registered operation that has an `inputSchema`, with it, sorted by name: what a transport that
+   * offers operations as agent tools (MCP, for one) may offer.
+   *
+   * 🔴 **An operation without a schema is left out, not offered with an empty one.** A tool with no
+   * declared input reads to an agent as "takes nothing", and it would then call it wrongly; the schema
+   * is what makes an operation eligible (see {@link ToolOperationDescriptor.inputSchema}).
+   */
+  public listTools(): readonly ToolDescription[] {
+    return [...this.operations.values()]
+      .flatMap(({ kind, name, summary, inputSchema }) =>
+        inputSchema ? [{ kind, name, summary, inputSchema }] : [],
+      )
       .sort((left, right) => left.name.localeCompare(right.name));
   }
 

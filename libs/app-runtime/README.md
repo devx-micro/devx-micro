@@ -2,7 +2,7 @@
 
 One dispatch path for a NestJS CQRS application, exposed over every transport a tool needs: a
 one-shot **CLI** ([`@devx-micro/app-cli`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-cli)), an interactive **REPL** ([`@devx-micro/app-repl`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-repl)), a newline-delimited JSON
-**sidecar** ([`@devx-micro/app-sidecar`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-sidecar)) and **HTTP** ([`@devx-micro/app-http`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-http)).
+**sidecar** ([`@devx-micro/app-sidecar`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-sidecar)), **HTTP** ([`@devx-micro/app-http`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-http)) and **MCP** ([`@devx-micro/app-mcp`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-mcp)).
 
 You describe each operation once, as a `ToolOperationDescriptor`. The runtime validates the input,
 builds the command or query, executes it on your `CommandBus` / `QueryBus`, and always answers with
@@ -58,12 +58,12 @@ A `ToolOperationDescriptor` has a `name`, a one-line `summary`, a `kind` (`'comm
 which selects the bus), and a `createRequest` function that turns validated input into the
 command/query object. Optional members:
 
-| Member            | Purpose                                                                                 |
-| ----------------- | --------------------------------------------------------------------------------------- |
-| `validate`        | Parses raw input into the typed input. Throw `INVALID_INPUT` (see below) to refuse it.  |
-| `inputSchema`     | A JSON Schema subset describing the input, for exposing the operation as an agent tool. |
-| `observationKind` | Overrides the kind the call is recorded as (default `operation`).                       |
-| `recordsItself`   | The handler writes its own completion record, so the runtime records only failures.     |
+| Member            | Purpose                                                                                                                                   |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `validate`        | Parses raw input into the typed input. Throw `INVALID_INPUT` (see below) to refuse it.                                                    |
+| `inputSchema`     | A JSON Schema subset describing the input, for exposing the operation as an agent tool: `listTools()` lists the operations that have one. |
+| `observationKind` | Overrides the kind the call is recorded as (default `operation`).                                                                         |
+| `recordsItself`   | The handler writes its own completion record, so the runtime records only failures.                                                       |
 
 Registering two operations with the same name throws `DUPLICATE_OPERATION`.
 
@@ -132,12 +132,13 @@ Use `assertInputSchemaAgreesWithValidate(descriptor, validExample)` in a spec to
 Every transport goes through `CqrsToolRuntime.dispatch`, and each lives in its own package so you
 install only the ones your app exposes:
 
-| Transport | Package                                                                                          | Entry point                                    |
-| --------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
-| CLI       | [`@devx-micro/app-cli`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-cli)         | `runOneShot(runtime, args)`                    |
-| REPL      | [`@devx-micro/app-repl`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-repl)       | `runInteractiveRepl(runtime)`                  |
-| Sidecar   | [`@devx-micro/app-sidecar`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-sidecar) | `runJsonLinesDriver(runtime)`, `SidecarClient` |
-| HTTP      | [`@devx-micro/app-http`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-http)       | `unwrap(envelope)`                             |
+| Transport | Package                                                                                          | Entry point                                     |
+| --------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| CLI       | [`@devx-micro/app-cli`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-cli)         | `runOneShot(runtime, args)`                     |
+| REPL      | [`@devx-micro/app-repl`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-repl)       | `runInteractiveRepl(runtime)`                   |
+| Sidecar   | [`@devx-micro/app-sidecar`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-sidecar) | `runJsonLinesDriver(runtime)`, `SidecarClient`  |
+| HTTP      | [`@devx-micro/app-http`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-http)       | `unwrap(envelope)`                              |
+| MCP       | [`@devx-micro/app-mcp`](https://github.com/devx-micro/devx-micro/tree/main/libs/app-mcp)         | `serveMcp(runtime, options)`, `createMcpServer` |
 
 ## Recording what was dispatched
 

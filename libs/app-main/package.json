@@ -6,6 +6,7 @@
   "types": "./src/index.d.ts",
   "dependencies": {
     "@devx-micro/app-cli": "0.4.1",
+    "@devx-micro/app-mcp": "0.4.1",
     "@devx-micro/app-repl": "0.4.1",
     "@devx-micro/app-runtime": "0.4.1",
     "@devx-micro/app-sidecar": "0.4.1",
