@@ -11,6 +11,18 @@ is empty ([Releasing](docs/releasing.md)). Write entries for what a user of the 
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-09
+
+### Added
+
+- **app-runtime**: list the operations a tool transport may offer, with their input schemas
+- **app-mcp**: the Model Context Protocol transport
+- **app-main**: an MCP mode, --mcp and --mcp-write
+- **app-http**: an operations controller, and guards that answer this machine only
+- **app-main**: http.hostname, the address the API listens on
+- **app-runtime**: declare an operation once, and keep sessions
+- **app-repl**: a REPL for a language, runStatementRepl
+
 ## [0.4.1] - 2026-11-25
 
 ### Fixed
