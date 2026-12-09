@@ -20,7 +20,9 @@
     "lint": "nx run-many -t lint",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "verify:esm": "nx run-many -t build && node scripts/verify-esm-exports.mjs"
+    "verify:esm": "nx run-many -t build && node scripts/verify-esm-exports.mjs",
+    "release:prepare": "node scripts/release-prepare.mjs",
+    "test:scripts": "node --test scripts/*.test.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
