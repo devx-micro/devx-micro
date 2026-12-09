@@ -378,6 +378,48 @@ describe('CqrsToolRuntime', () => {
     });
     expect(runtime.helpEnvelope(undefined, 'missing').status).toBe('error');
   });
+
+  it('lists as tools only the operations with an input schema, with the schema, sorted by name', () => {
+    const schema = {
+      type: 'object',
+      properties: { value: { type: 'string' } },
+    } as const;
+    const runtime = new CqrsToolRuntime({
+      commandBus: new RecordingBus(() => undefined),
+      queryBus: new RecordingBus(() => undefined),
+      operations: [
+        {
+          name: 'write',
+          summary: 'Write',
+          kind: 'command',
+          inputSchema: schema,
+          createRequest: () => ({}),
+        },
+        {
+          name: 'hidden',
+          summary: 'No schema',
+          kind: 'query',
+          createRequest: () => ({}),
+        },
+        {
+          name: 'read',
+          summary: 'Read',
+          kind: 'query',
+          inputSchema: { type: 'object' },
+          createRequest: () => ({}),
+        },
+      ],
+    });
+    expect(runtime.listTools()).toEqual([
+      {
+        name: 'read',
+        summary: 'Read',
+        kind: 'query',
+        inputSchema: { type: 'object' },
+      },
+      { name: 'write', summary: 'Write', kind: 'command', inputSchema: schema },
+    ]);
+  });
 });
 
 /**

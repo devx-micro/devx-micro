@@ -214,3 +214,11 @@ export class ToolRuntimeError extends Error {
     this.name = 'ToolRuntimeError';
   }
 }
+
+/** An operation as an agent-tool transport offers it: {@link CqrsToolRuntime.listTools}. */
+export interface ToolDescription {
+  readonly name: string;
+  readonly summary: string;
+  readonly kind: ToolOperationKind;
+  readonly inputSchema: OperationInputSchema;
+}
