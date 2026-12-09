@@ -1,6 +1,6 @@
 # Architecture
 
-This workspace holds seven small libraries that together give a NestJS CQRS application a uniform,
+This workspace holds eight small libraries that together give a NestJS CQRS application a uniform,
 observable, multi-transport tool surface, and one standalone library, `project-marker`, that finds
 the project a tool is standing in. `project-marker` depends on no other package here, and none
 depends on it, so it is not in the diagram below.
@@ -11,6 +11,7 @@ flowchart LR
   repl[app-repl] --> runtime
   sidecar[app-sidecar] --> runtime
   http[app-http] --> runtime
+  mcp[app-mcp] --> runtime
   runtime --> obs[app-observability]
   main[app-main] --> cli
   main --> repl
@@ -19,7 +20,7 @@ flowchart LR
 ```
 
 A package may depend only on packages to its right (and on `@nestjs/*` and third-party packages).
-The four transports do not depend on each other. `app-main` is not a transport: it sits above `app-cli`, `app-repl` and `app-sidecar` and composes them into one process entry point (`defineApp`), so it depends on all three and on `app-runtime`. Nx tags all eight libraries `scope:shared`, `type:util`.
+The five transports do not depend on each other. `app-main` is not a transport: it sits above `app-cli`, `app-repl` and `app-sidecar` and composes them into one process entry point (`defineApp`), so it depends on all three and on `app-runtime`. Nx tags all nine libraries `scope:shared`, `type:util`.
 
 ## Design rules
 
@@ -40,7 +41,7 @@ the library and implemented by the consumer. Examples:
 Every transport calls `CqrsToolRuntime.dispatch`, which resolves (never rejects) to a `ToolEnvelope`.
 Transports differ only in how they _render_ it: the CLI (`app-cli`) prints it and returns `exitCode`;
 the sidecar (`app-sidecar`) writes a line; the REPL (`app-repl`) pretty-prints it; HTTP maps it to a
-status (`app-http`).
+status (`app-http`); MCP (`app-mcp`) answers a tool call with its data, or marks it an error.
 
 Three statuses exist because there are three outcomes: `success`, `error`, and `incomplete` (a
 resumable sequence that stopped part-way). Collapsing `incomplete` into either of the others loses
