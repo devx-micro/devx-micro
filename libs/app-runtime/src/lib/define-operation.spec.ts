@@ -85,15 +85,16 @@ describe('defineOperation', () => {
     [{}, "note.find needs 'text'."],
     [{ text: 3 }, "note.find's 'text' must be text, not a number."],
     [{ text: '' }, "note.find's 'text' must not be empty."],
+    [{ text: 'a', limit: 1.5 }, "note.find's 'limit' must be a whole number."],
     [
-      { text: 'a', limit: 1.5 },
-      "note.find's 'limit' must be a whole number, not a number.",
+      { text: 'a', limit: '2' },
+      "note.find's 'limit' must be a whole number, not a string.",
     ],
     [{ text: 'a', limit: 0 }, "note.find's 'limit' must be at least 1."],
     [{ text: 'a', limit: 51 }, "note.find's 'limit' must be at most 50."],
     [
       { text: 'a', order: 'sideways' },
-      "note.find's 'order' is one of new, old, not a string.",
+      "note.find's 'order' must be one of new, old.",
     ],
     [
       { text: 'a', tags: 'x' },

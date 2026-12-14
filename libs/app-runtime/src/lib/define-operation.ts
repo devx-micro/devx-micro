@@ -107,8 +107,11 @@ export function defineOperation(
           continue;
         }
         if (!hasType(value, schema.type)) {
+          // A fraction for a whole number is a number all the same, so saying "not a number" misleads.
           invalidInput(
-            `${name}'s '${key}' must be ${TYPE_WORDS[schema.type]}, not ${describeValue(value)}.`,
+            schema.type === 'integer' && typeof value === 'number'
+              ? `${name}'s '${key}' must be a whole number.`
+              : `${name}'s '${key}' must be ${TYPE_WORDS[schema.type]}, not ${describeValue(value)}.`,
           );
         }
         if (
@@ -149,7 +152,8 @@ export function defineOperation(
         }
         if (schema.enum && !schema.enum.includes(value as string | number)) {
           invalidInput(
-            `${name}'s '${key}' is one of ${schema.enum.join(', ')}, not ${describeValue(value)}.`,
+            // Names the choices, not the value: the value already has the right type, and is not echoed.
+            `${name}'s '${key}' must be one of ${schema.enum.join(', ')}.`,
           );
         }
       }
