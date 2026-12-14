@@ -11,6 +11,12 @@ is empty ([Releasing](docs/releasing.md)). Write entries for what a user of the 
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-14
+
+### Fixed
+
+- **app-runtime**: say what a refused choice or whole number should be
+
 ## [0.4.2] - 2026-12-14
 
 ### Added
