@@ -151,14 +151,33 @@ describe('extractContract', () => {
     ]);
   });
 
-  it('is not quadratic in the number of duplicated requirements (100k lines in well under a second)', () => {
-    const text =
-      '## Rules\n' +
-      Array.from({ length: 100_000 }, (_, i) => `- ${i >> 1}`).join('\n');
-    const started = Date.now();
-    // Past the parse cap `extractContract` reports the document unparseable, so the duplicate scan is driven directly.
-    const contract = extractFromLines(text.split('\n'));
-    expect(Date.now() - started).toBeLessThan(1000);
+  it('is not quadratic in the number of duplicated requirements (5x the lines take well under 25x the time)', () => {
+    // A wall-clock limit failed on a busy shared CI runner (1.17s against 1s) while the scan was linear, so the test
+    // compares the scan with itself: five times the lines take about five times as long when the scan is linear, and
+    // twenty-five times as long when it is quadratic. The fastest of three runs at each size keeps one slow run from
+    // deciding, and 12x leaves room for noise on either side.
+    const lines = (count: number) =>
+      (
+        '## Rules\n' +
+        Array.from({ length: count }, (_, i) => `- ${i >> 1}`).join('\n')
+      ).split('\n');
+    const fastest = (input: string[]) => {
+      let best = Infinity;
+      for (let run = 0; run < 3; run += 1) {
+        const started = performance.now();
+        // Past the parse cap `extractContract` reports the document unparseable, so the duplicate scan is driven directly.
+        extractFromLines(input);
+        best = Math.min(best, performance.now() - started);
+      }
+      return best;
+    };
+    const small = lines(20_000);
+    const large = lines(100_000);
+    fastest(small); // warm up, so the first measured run is not also compiling the scan
+    const ratio = fastest(large) / fastest(small);
+    expect(ratio).toBeLessThan(12);
+
+    const contract = extractFromLines(large);
     expect(contract.requirements).toHaveLength(200);
     expect(contract.duplicates).toHaveLength(50_000);
   });
